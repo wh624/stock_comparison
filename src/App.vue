@@ -1,0 +1,217 @@
+<script setup>
+import { computed, nextTick, onMounted, ref } from 'vue'
+import {
+  CalendarDays, ChartCandlestick, ChartLine, Check, EyeOff, Info,
+  LoaderCircle, Maximize2, Minimize2, Plus, RefreshCw, Search, X,
+} from 'lucide-vue-next'
+import ComparisonChart from './ComparisonChart.vue'
+import { INDEXES, MAX_STOCKS, compare, stockSymbol } from './market.js'
+import { percent, summary } from './chart.js'
+
+const colors = ['#3268ec', '#ef8a20', '#9054db', '#00967c', '#d74073', '#119aba', '#916333']
+const ranges = [[1, '近1月'], [3, '近3月'], [6, '近6月'], [12, '近1年']]
+const months = ref(3)
+const mode = ref('candlestick')
+const expanded = ref(false)
+const code = ref('')
+const field = ref(null)
+const adding = ref(false)
+const inputError = ref('')
+const items = ref(INDEXES.map((index, i) => ({ ...index, color: colors[i], fixed: true })))
+const stockCount = computed(() => items.value.length - INDEXES.length)
+const full = computed(() => stockCount.value >= MAX_STOCKS)
+const refreshing = computed(() => items.value.some(item => item.loading))
+const failures = computed(() => items.value.filter(item => item.error))
+const chartData = computed(() => {
+  const loaded = items.value.filter(item => item.bars)
+  const result = compare(loaded, months.value)
+  return {
+    dates: result.dates,
+    series: result.series.map((series, i) => ({
+      ...series,
+      color: loaded[i].color,
+      hidden: loaded[i].hidden,
+      fixed: loaded[i].fixed,
+      stats: summary(series.points),
+    })),
+  }
+})
+const latest = computed(() => chartData.value.dates.at(-1))
+const visible = computed(() => chartData.value.series.some(item => !item.hidden && item.stats))
+
+async function requestQuote(symbol) {
+  let response
+  try {
+    response = await fetch(`/api/quotes/${symbol}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) })
+  } catch {
+    throw new Error('连接行情服务失败，请检查网络后重试')
+  }
+  const data = await response.json().catch(() => null)
+  if (!response.ok || !data?.bars?.length) throw new Error(data?.error || '暂无行情，请稍后重试')
+  return data
+}
+
+async function refresh(item) {
+  if (item.loading) return
+  item.loading = true
+  item.error = ''
+  try {
+    Object.assign(item, await requestQuote(item.symbol))
+  } catch (error) {
+    item.error = error.message
+  } finally {
+    item.loading = false
+  }
+}
+
+function refreshAll() {
+  items.value.forEach(refresh)
+}
+onMounted(refreshAll)
+
+async function addStock() {
+  if (adding.value || full.value) return
+  inputError.value = ''
+  try {
+    const symbol = stockSymbol(code.value.trim(), items.value.map(item => item.symbol))
+    adding.value = true
+    const quote = await requestQuote(symbol)
+    const color = colors.find(value => !items.value.some(item => item.color === value))
+    items.value.push({ ...quote, color })
+    code.value = ''
+  } catch (error) {
+    inputError.value = error.message
+  } finally {
+    adding.value = false
+    await nextTick()
+    field.value?.focus()
+  }
+}
+
+function remove(item) {
+  if (item.fixed) return
+  items.value = items.value.filter(other => other.symbol !== item.symbol)
+  inputError.value = ''
+}
+
+function showAll() {
+  items.value.forEach(item => { item.hidden = false })
+}
+</script>
+
+<template>
+  <header class="topbar">
+    <div class="wrap top-inner">
+      <h1><span class="brand-icon"><ChartCandlestick :size="24" /></span>股票比对</h1>
+      <form class="search" @submit.prevent="addStock">
+        <div class="field">
+          <Search :size="18" />
+          <input ref="field" v-model="code" aria-label="股票代码" inputmode="numeric"
+            :disabled="full || adding" :placeholder="full ? '已达到 5 只上限' : '输入 6 位股票代码'"
+            :aria-invalid="!!inputError" @input="inputError = ''" />
+          <span class="count" title="已添加个股 / 个股上限">{{ stockCount }} / {{ MAX_STOCKS }}</span>
+        </div>
+        <button class="primary" :disabled="full || adding" type="submit">
+          <LoaderCircle v-if="adding" class="spin" :size="17" />
+          <Plus v-else :size="17" />{{ adding ? '加载中' : '添加对比' }}
+        </button>
+        <div v-if="inputError" role="alert" class="input-error">
+          {{ inputError }}
+          <button type="button" aria-label="关闭提示" @click="inputError = ''"><X :size="14" /></button>
+        </div>
+      </form>
+      <div class="status">
+        <span v-if="latest">行情日期 <time>{{ latest }}</time></span>
+        <span v-else>{{ refreshing ? '正在获取行情' : '暂无行情' }}</span>
+        <button class="tool" aria-label="刷新行情" title="刷新行情" :disabled="refreshing" @click="refreshAll">
+          <RefreshCw :class="{ spin: refreshing }" :size="17" />
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="panel plot" :class="{ expanded }" @keydown.esc="expanded = false">
+      <div class="toolbar">
+        <h2>走势对比</h2>
+        <div class="ranges" role="group" aria-label="时间范围">
+          <button v-for="[value, label] in ranges" :key="value" :aria-pressed="months === value"
+            @click="months = value">{{ label }}</button>
+        </div>
+        <div class="modes" role="group" aria-label="图表类型">
+          <button :aria-pressed="mode === 'candlestick'" @click="mode = 'candlestick'">
+            <ChartCandlestick :size="16" />日 K 线
+          </button>
+          <button :aria-pressed="mode === 'line'" @click="mode = 'line'">
+            <ChartLine :size="16" />折线
+          </button>
+        </div>
+        <button class="tool expand" :aria-label="expanded ? '退出全屏' : '全屏显示'" @click="expanded = !expanded">
+          <Minimize2 v-if="expanded" :size="17" /><Maximize2 v-else :size="17" />
+        </button>
+      </div>
+      <div class="legend">
+        <div v-for="item in items" :key="item.symbol" class="legend-item"
+          :class="{ muted: item.hidden }" :style="{ '--series': item.color }">
+          <button :aria-label="(item.hidden ? '显示' : '隐藏') + item.name"
+            :disabled="!item.bars" :title="item.hidden ? '点击显示' : '点击隐藏'" @click="item.hidden = !item.hidden">
+            <span class="swatch"><Check v-if="!item.hidden" :size="12" :stroke-width="3.5" /></span>
+            {{ item.name }}
+            <span class="ticker">{{ item.symbol.toUpperCase() }}</span>
+          </button>
+          <button v-if="!item.fixed" class="remove" :aria-label="'移除' + item.name" @click="remove(item)">
+            <X :size="14" />
+          </button>
+        </div>
+      </div>
+      <div v-for="item in failures" :key="item.symbol" role="alert" class="notice">
+        {{ item.name }}：{{ item.error }}{{ item.bars ? '（保留上次行情）' : '' }}
+        <button @click="refresh(item)">重试</button>
+      </div>
+      <ComparisonChart v-if="visible" :data="chartData" :mode="mode" />
+      <div v-else class="chart empty">
+        <template v-if="refreshing"><LoaderCircle class="spin" />正在加载行情…</template>
+        <template v-else-if="chartData.series.some(item => item.stats)">
+          <EyeOff />当前走势已隐藏<button @click="showAll">显示全部</button>
+        </template>
+        <template v-else>暂无可展示的行情<button @click="refreshAll">重新加载</button></template>
+      </div>
+      <div class="caption">
+        <span><Info :size="15" />以各自区间首个交易日的收盘价为 0%</span>
+        <span v-if="mode === 'candlestick'" class="candle-key">
+          <i></i>收高于开<i></i>收低于开
+        </span>
+      </div>
+    </section>
+
+    <section v-if="chartData.series.length" class="panel performance">
+      <div class="table-heading">
+        <h2>区间表现</h2>
+        <span v-if="latest"><CalendarDays :size="15" />{{ chartData.dates[0] }} 至 {{ latest }}</span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead><tr>
+            <th>名称 / 代码</th><th>最新价</th><th>区间涨跌幅</th><th>区间最高</th><th>区间最低</th><th>行情口径</th>
+          </tr></thead>
+          <tbody>
+            <tr v-for="item in chartData.series" :key="item.symbol">
+              <th scope="row">
+                <span class="dot" :style="{ background: item.color }"></span>
+                {{ item.name }} <span class="ticker">{{ item.symbol.toUpperCase() }}</span>
+              </th>
+              <td>{{ item.stats?.close.toFixed(2) ?? '—' }}
+                <small v-if="item.stats && item.stats.date !== latest">{{ item.stats.date }}</small>
+              </td>
+              <td :class="{ up: item.stats?.change > 0, down: item.stats?.change < 0 }">{{ percent(item.stats?.change) }}</td>
+              <td>{{ item.stats?.high.toFixed(2) ?? '—' }}</td>
+              <td>{{ item.stats?.low.toFixed(2) ?? '—' }}</td>
+              <td>{{ item.fixed ? '指数' : item.adjusted ? '前复权' : '不复权' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <footer>沪深：腾讯行情 · 北交所：东方财富 · 行情可能延迟，盘中日 K 线尚未收盘</footer>
+  </main>
+</template>
