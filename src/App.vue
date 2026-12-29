@@ -6,6 +6,7 @@ import {
 } from 'lucide-vue-next'
 import ComparisonChart from './ComparisonChart.vue'
 import { INDEXES, MAX_STOCKS, compare, stockSymbol } from './market.js'
+import { fetchQuote } from './quoteSource.js'
 import { percent, summary } from './chart.js'
 
 const colors = ['#3268ec', '#ef8a20', '#9054db', '#00967c', '#d74073', '#119aba', '#916333']
@@ -40,6 +41,7 @@ const latest = computed(() => chartData.value.dates.at(-1))
 const visible = computed(() => chartData.value.series.some(item => !item.hidden && item.stats))
 
 async function requestQuote(symbol) {
+  if (import.meta.env.MODE === 'pages') return fetchQuote(symbol)
   let response
   try {
     response = await fetch(`/api/quotes/${symbol}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) })

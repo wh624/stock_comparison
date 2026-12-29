@@ -24,6 +24,21 @@ npm run build
 npm run preview
 ```
 
-端到端测试会构建并启动本地预览服务，行情请求由固定测试数据替代。Windows 默认使用已安装的 Edge，其他系统请先运行 `npx playwright install chromium`。
+端到端测试在 `/stock_comparison/` 子目录预览 Pages 构建，行情请求由固定测试数据替代。Windows 默认使用已安装的 Edge，其他系统请先运行 `npx playwright install chromium`。
 
-开发和预览服务均通过 `server/quotes.js` 提供 `GET /api/quotes/:symbol`。仅部署 `dist/` 无法获取行情；正式部署需在同源 Node 服务中挂载 `quotesMiddleware`，并确认数据源使用许可。
+默认开发和普通生产构建通过 `server/quotes.js` 提供的 `GET /api/quotes/:symbol` 获取行情。自行托管普通构建时需在同源 Node 服务中挂载 `quotesMiddleware`。
+
+## GitHub Pages
+
+1. 首次部署，在仓库 **Settings → Pages → Build and deployment** 中选择 **GitHub Actions**。
+2. 将代码及 `.github/workflows/pages.yml` 推送至 `main`。工作流使用 Node.js 24 安装锁定依赖、执行单元测试、构建并发布 `dist/`。也可从 **Actions** 手动运行。
+3. 在部署任务的 `github-pages` 环境中查看发布网址。工作流使用 GitHub 自动签发的令牌，无需另配个人令牌。
+
+本地复现静态站点：
+
+```sh
+npm run build:pages
+npm run preview -- --mode pages --base /stock_comparison/
+```
+
+Pages 使用相对资源路径，浏览器直接向腾讯行情和东方财富请求数据，不需要 Node 服务。访问者的网络和数据源的跨域策略会影响行情加载。公开发布前请确认数据源使用许可。

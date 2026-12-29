@@ -23,6 +23,7 @@ export default defineConfig({
     vue(),
     {
       name: 'stock-quotes',
+      apply: (_, { mode }) => mode !== 'pages',
       configureServer: registerQuotes,
       configurePreviewServer: registerQuotes,
     },

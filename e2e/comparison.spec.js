@@ -6,17 +6,27 @@ const instruments = {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.route('**/api/quotes/*', async route => {
-    const symbol = route.request().url().split('/').pop()
+  // Pages 只有静态文件，测试时也禁止依赖本机 Node 行情代理。
+  await page.route('**/api/quotes/*', route => route.abort())
+  await page.route('https://web.ifzq.gtimg.cn/**', async route => {
+    const symbol = new URL(route.request().url()).searchParams.get('param').split(',')[0]
     const name = instruments[symbol]
-    if (!name) return route.fulfill({ status: 404, json: { error: '未找到该股票' } })
-    const bars = [1, 2, 3].map(i => ({
-      date: `2026-12-0${i}`, open: 10, low: 9, high: 14, close: 10 + i,
-    }))
-    await route.fulfill({ json: { symbol, name, bars, adjusted: true } })
+    if (!name) return route.fulfill({ json: { data: {} } })
+    const day = [1, 2, 3].map(i => [`2026-12-0${i}`, 10, 10 + i, 14, 9])
+    await route.fulfill({ json: { data: { [symbol]: { qt: { [symbol]: ['1', name] }, day } } } })
   })
-  await page.goto('/')
+  await page.goto('./')
   await expect(page.locator('tbody tr')).toHaveCount(2)
+})
+
+test('Pages 子目录可加载静态资源并读取北交所行情', async ({ page }) => {
+  await page.route('https://push2his.eastmoney.com/**', route => route.fulfill({
+    json: { data: { code: '920001', name: '纬达光电', klines: ['2026-12-03,8,9,10,7'] } },
+  }))
+  await page.getByRole('textbox', { name: '股票代码' }).fill('920001')
+  await page.getByRole('button', { name: '添加对比' }).click()
+  await expect(page.locator('tbody')).toContainText('纬达光电')
+  await expect(page.locator('tbody')).toContainText('前复权')
 })
 
 test('两个指数不占名额，加载失败与重复添加不影响已选股票', async ({ page }) => {
