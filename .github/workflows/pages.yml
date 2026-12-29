@@ -2,7 +2,6 @@ name: Deploy stock comparison to GitHub Pages
 
 on:
   push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -14,6 +13,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event.deleted != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
