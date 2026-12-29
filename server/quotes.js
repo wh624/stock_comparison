@@ -17,7 +17,7 @@ function send(res, status, body) {
 }
 
 export async function quotesMiddleware(req, res, next) {
-  const [path] = req.url.split('?')
+  const [path, query] = req.url.split('?')
   if (!path.startsWith('/api/quotes/')) return next()
   if (req.method !== 'GET') return send(res, 405, { error: '行情接口仅支持 GET 请求' })
 
@@ -25,7 +25,8 @@ export async function quotesMiddleware(req, res, next) {
   if (!isSupported(symbol)) return send(res, 400, { error: '无效的证券代码，请检查交易所和代码' })
 
   try {
-    return send(res, 200, await fetchQuote(symbol))
+    const history = new URLSearchParams(query).get('history') === '1'
+    return send(res, 200, await fetchQuote(symbol, history))
   } catch (error) {
     if (error instanceof QuoteError) return send(res, error.status, { error: error.message })
     return next(error)

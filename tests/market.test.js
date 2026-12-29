@@ -79,6 +79,48 @@ test('自然月以全局最新日倒推，包含边界，跨年及闰月按月�
   }
 })
 
+test('近3年、近5年、全部分别取自然月边界与最早交易日，重新计算基准', () => {
+  const dates = ['1990-12-19', '2021-12-28', '2021-12-29', '2023-12-28', '2023-12-29', '2026-12-29']
+  const quotes = [{ ...INDEXES[0], bars: dates.map((date, i) => bar(date, 10 + i)) }]
+  for (const [months, offset] of [[36, 4], [60, 2], ['all', 0]]) {
+    const view = compare(quotes, months)
+    assert.deepEqual(view.dates, dates.slice(offset))
+    assert.equal(view.series[0].points[0].values[1], 0)
+  }
+})
+
+test('长周期请求使用交易所前缀，区分上证指数和同代码深市个股', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    data: { code: '000001', name: '测试', klines: ['1991-04-03,10,11,12,8'] },
+  }))
+  for (const [symbol, secid] of [['sh000001', '1.000001'], ['sz000001', '0.000001']]) {
+    const result = await request(`/api/quotes/${symbol}?history=1`)
+    assert.equal(result.status, 200)
+    const params = new URL(fetch.mock.calls.at(-1).arguments[0]).searchParams
+    assert.equal(params.get('secid'), secid)
+    assert.ok(Number(params.get('lmt')) >= 10000)
+  }
+})
+
+test('仅在区间包含非正价格时整段后复权，保留上市首日和最新价', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    const post = new URL(url).searchParams.get('fqt') === '2'
+    return Response.json({ data: { code: '600519', name: '贵州茅台', klines: post
+      ? ['2001-08-27,11,10,12,9', '2025-12-29,25,25,26,24', '2026-12-29,40,40,41,39']
+      : ['2001-08-27,1,1,2,-1', '2025-12-29,4,4,5,3', '2026-12-29,8,8,9,7'] } })
+  })
+  const result = await request('/api/quotes/sh600519?history=1')
+  assert.equal(result.status, 200)
+  const all = compare([result.body], 'all').series[0]
+  assert.equal(all.postAdjusted, true)
+  assert.equal(all.points[0].close, 10)
+  assert.equal(all.points.at(-1).values[1], 300)
+  assert.equal(all.latestPrice, 8)
+  const recent = compare([result.body], 60).series[0]
+  assert.ok(!recent.postAdjusted)
+  assert.equal(recent.points.at(-1).values[1], 100)
+})
+
 test('空行情不崩溃，零收盘不能成为基准，区间内无行情的序列保留空位', () => {
   assert.deepEqual(compare([], 3), { dates: [], series: [] })
   const result = compare([

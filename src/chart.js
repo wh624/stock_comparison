@@ -17,11 +17,11 @@ export function summary(points) {
 }
 
 function tooltipContent(date, series, index) {
-  const rows = series.map(({ name, color, points }) => {
+  const rows = series.map(({ name, color, points, postAdjusted }) => {
     const label = name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     const point = points[index]
     return `<div class="tip-row">
-      <span style="color:${color}">●</span> <b>${label}</b>
+      <span style="color:${color}">●</span> <b>${label}</b>${postAdjusted ? '（后复权）' : ''}
       <strong>${point ? percent(point.values[1]) : '无行情'}</strong>
       ${point ? `<div>开 ${point.open.toFixed(2)}　收 ${point.close.toFixed(2)}　
         低 ${point.low.toFixed(2)}　高 ${point.high.toFixed(2)}</div>` : ''}
@@ -33,9 +33,16 @@ function tooltipContent(date, series, index) {
 export function chartOptions({ dates, series }, mode, narrow = false) {
   const visible = series.filter(item => !item.hidden)
   const isLine = mode === 'line'
+  const multiYear = Number(dates.at(-1)?.slice(0, 4)) - Number(dates[0]?.slice(0, 4)) > 1
+  const left = multiYear ? (narrow ? 65 : 85) : (narrow ? 48 : 66)
+  const right = narrow ? 21 : 32
   return {
     animation: false,
-    grid: { left: narrow ? 48 : 66, right: narrow ? 21 : 32, top: 16, bottom: 35 },
+    grid: { left, right, top: 16, bottom: multiYear ? 68 : 35 },
+    dataZoom: multiYear ? [{
+      type: 'slider', xAxisIndex: 0, left, right, bottom: 4, height: 21,
+      showDataShadow: false, brushSelect: false, filterMode: 'filter',
+    }] : [],
     tooltip: {
       trigger: 'axis',
       confine: true,
@@ -57,8 +64,8 @@ export function chartOptions({ dates, series }, mode, narrow = false) {
       axisLabel: {
         color: '#697990',
         margin: 14,
-        interval: Math.max(0, Math.ceil(dates.length / (narrow ? 4 : 10)) - 1),
-        formatter: date => date.slice(5).replace('-', '/'),
+        interval: multiYear ? 'auto' : Math.max(0, Math.ceil(dates.length / (narrow ? 4 : 10)) - 1),
+        formatter: date => multiYear ? date.slice(0, 7).replace('-', '/') : date.slice(5).replace('-', '/'),
         hideOverlap: true,
       },
     },

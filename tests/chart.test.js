@@ -48,3 +48,12 @@ test('区间统计忽略停牌，不把无行情视为零', () => {
   assert.deepEqual(summary([...points, null]), { close: 11, change: 10, low: 8, high: 13, date: dates[2] })
   assert.equal(summary([null]), null)
 })
+
+test('跨年横轴包含年份，后复权的悬浮报价标明价格口径', () => {
+  const options = chartOptions({
+    dates: ['1990-12-19', '2010-06-01', '2026-10-14'],
+    series: [{ ...stock, postAdjusted: true }],
+  }, 'candlestick')
+  assert.match(options.xAxis.axisLabel.formatter('1990-12-19'), /1990/)
+  assert.match(options.tooltip.formatter([{ dataIndex: 2 }]), /后复权/)
+})

@@ -2,11 +2,11 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { init, use } from 'echarts/core'
 import { CandlestickChart, LineChart } from 'echarts/charts'
-import { GridComponent, TooltipComponent } from 'echarts/components'
+import { DataZoomSliderComponent, GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { chartOptions } from './chart.js'
 
-use([GridComponent, TooltipComponent, CandlestickChart, LineChart, CanvasRenderer])
+use([GridComponent, TooltipComponent, DataZoomSliderComponent, CandlestickChart, LineChart, CanvasRenderer])
 
 const props = defineProps({
   data: { type: Object, required: true },

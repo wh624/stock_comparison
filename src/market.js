@@ -38,31 +38,38 @@ function monthsBefore(date, months) {
 }
 
 export function compare(quotes, months) {
+  const latest = quotes.map(quote => quote.bars.at(-1)?.date).filter(Boolean).sort().at(-1)
+  const start = latest && months !== 'all' ? monthsBefore(latest, months) : ''
   const allDates = new Set()
-  const calendars = quotes.map(({ bars }) => {
+  const calendars = quotes.map(({ bars, postBars, lastNonPositive }) => {
+    const postAdjusted = Boolean(postBars && lastNonPositive >= start)
     const byDate = new Map()
-    for (const bar of bars) {
-      if (!Number.isFinite(bar.close) || bar.close <= 0) continue
+    for (const bar of postAdjusted ? postBars : bars) {
+      if (bar.date < start || !Number.isFinite(bar.close) || bar.close <= 0) continue
       allDates.add(bar.date)
       byDate.set(bar.date, bar)
     }
-    return byDate
+    return { byDate, postAdjusted }
   })
 
-  const sorted = [...allDates].sort()
-  const start = sorted.length ? monthsBefore(sorted.at(-1), months) : ''
-  const dates = sorted.filter(date => date >= start)
-  const series = quotes.map(({ symbol, name, adjusted }, index) => {
+  const dates = [...allDates].sort()
+  const series = quotes.map(({ symbol, name, adjusted, bars }, index) => {
+    const { byDate, postAdjusted } = calendars[index]
     let base
     const points = dates.map(date => {
-      const bar = calendars[index].get(date)
+      const bar = byDate.get(date)
       if (!bar) return null
       base ??= bar.close
       const { open, close, low, high } = bar
       const values = [open, close, low, high].map(price => (price / base - 1) * 100)
       return { date, open, close, low, high, values }
     })
-    return { symbol, name, adjusted, points }
+    const result = { symbol, name, adjusted, points }
+    if (postAdjusted) {
+      result.postAdjusted = true
+      result.latestPrice = bars.at(-1).close
+    }
+    return result
   })
   return { dates, series }
 }

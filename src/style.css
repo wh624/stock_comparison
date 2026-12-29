@@ -167,7 +167,7 @@ footer { color: var(--muted); text-align: center; font-size: 12px; padding: 20px
   .toolbar { flex-wrap: wrap; padding: 14px 12px 0; }
   h2 { font-size: 16px; }
   .ranges { order: 4; flex-basis: 100%; justify-content: space-between; }
-  .ranges button { flex: 1; }
+  .ranges button { flex: 1; padding-inline: 2px; font-size: 13px; }
   .modes button { padding-inline: 8px; font-size: 13px; }
   .legend { padding: 10px 12px 4px; gap: 2px 14px; }
   .legend .ticker { display: none; }

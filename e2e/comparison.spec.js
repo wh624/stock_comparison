@@ -52,13 +52,32 @@ test('两个指数不占名额，加载失败与重复添加不影响已选股�
   await expect(page.locator('tbody')).toContainText('中国平安')
 })
 
+test('长周期加载完整历史，按月份截取并复用同一份数据', async ({ page }) => {
+  let requests = 0
+  await page.route('https://push2his.eastmoney.com/**', route => {
+    requests++
+    const id = new URL(route.request().url()).searchParams.get('secid')
+    const symbol = id === '1.000001' ? 'sh000001' : 'sz399006'
+    const dates = ['1990-12-19', '2021-12-03', '2023-12-03', '2026-12-03']
+    return route.fulfill({ json: { data: {
+      code: symbol.slice(2), name: instruments[symbol], klines: dates.map(day => `${day},10,11,12,9`),
+    } } })
+  })
+  await expect(page.locator('.ranges button')).toHaveText(['近3月', '近6月', '近1年', '近3年', '近5年', '全部'])
+  for (const [label, start] of [['近3年', '2023-12-03'], ['近5年', '2021-12-03'], ['全部', '1990-12-19']]) {
+    await page.getByRole('button', { name: label, exact: true }).click()
+    await expect(page.locator('.table-heading')).toContainText(`${start} 至 2026-12-03`)
+  }
+  expect(requests).toBe(2)
+})
+
 test('窄屏可隐藏指数、切换走势与周期，保留状态', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await expect(page.locator('canvas').first()).toBeVisible()
   await page.getByRole('button', { name: '隐藏上证指数' }).click()
   const line = page.getByRole('button', { name: '折线' })
   await line.click()
-  await page.getByRole('button', { name: '近1月' }).click()
+  await page.getByRole('button', { name: '近6月' }).click()
   await expect(line).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: '显示上证指数' })).toBeVisible()
   await page.getByRole('button', { name: '隐藏创业板指' }).click()
