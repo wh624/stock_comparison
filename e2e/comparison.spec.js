@@ -71,6 +71,21 @@ test('长周期加载完整历史，按月份截取并复用同一份数据', as
   expect(requests).toBe(2)
 })
 
+test('Pages 直连东方财富失败时三个长周期自动展示腾讯指数并标明来源', async ({ page }) => {
+  await page.route('https://push2his.eastmoney.com/**', route => route.abort('connectionclosed'))
+  await page.route('https://web.ifzq.gtimg.cn/**', route => {
+    const symbol = new URL(route.request().url()).searchParams.get('param').split(',')[0]
+    const day = ['2010-06-02', '2021-12-03', '2023-12-03', '2026-12-03'].map(date => [date, 10, 11, 12, 9])
+    return route.fulfill({ json: { data: { [symbol]: { qt: { [symbol]: ['1', instruments[symbol]] }, day } } } })
+  })
+  for (const [label, start] of [['近3年', '2023-12-03'], ['近5年', '2021-12-03'], ['全部', '2010-06-02']]) {
+    await page.getByRole('button', { name: label, exact: true }).click()
+    await expect(page.locator('tbody tr').filter({ hasText: '腾讯行情' })).toHaveCount(2)
+    await expect(page.locator('.table-heading')).toContainText(`${start} 至 2026-12-03`)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  }
+})
+
 test('窄屏可隐藏指数、切换走势与周期，保留状态', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await expect(page.locator('canvas').first()).toBeVisible()

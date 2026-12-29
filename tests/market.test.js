@@ -96,9 +96,79 @@ test('长周期请求使用交易所前缀，区分上证指数和同代码深�
   for (const [symbol, secid] of [['sh000001', '1.000001'], ['sz000001', '0.000001']]) {
     const result = await request(`/api/quotes/${symbol}?history=1`)
     assert.equal(result.status, 200)
+    assert.equal(result.body.source, '东方财富')
     const params = new URL(fetch.mock.calls.at(-1).arguments[0]).searchParams
     assert.equal(params.get('secid'), secid)
     assert.ok(Number(params.get('lmt')) >= 10000)
+  }
+})
+
+function tencentPage(symbol, rows, field = 'day') {
+  return Response.json({ data: { [symbol]: { qt: { [symbol]: ['1', '测试行情'] }, [field]: rows } } })
+}
+
+const indexPage = Array.from({ length: 2000 }, (_, i) => [
+  new Date(Date.UTC(2020, 0, 1 + i)).toISOString().slice(0, 10), 10, 11, 12, 9,
+])
+
+test('东方财富断开连接时分段加载腾讯指数，按日期升序返回完整历史', async t => {
+  const urls = []
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.includes('eastmoney.com')) throw new TypeError('fetch failed')
+    urls.push(new URL(url).searchParams.get('param'))
+    return tencentPage('sh000001', urls.length === 1 ? indexPage : [['1990-12-19', 99, 100, 101, 98]])
+  })
+  const { status, body } = await request('/api/quotes/sh000001?history=1')
+  assert.equal(status, 200)
+  assert.equal(body.source, '腾讯行情')
+  assert.equal(body.bars.length, 2001)
+  assert.equal(body.bars[0].date, '1990-12-19')
+  assert.equal(body.bars[1].date, '2020-01-01')
+  assert.deepEqual(urls, ['sh000001,day,,,2000,qfq', 'sh000001,day,,2019-12-31,2000,qfq'])
+})
+
+test('东方财富空响应或无可用记录时切换到腾讯', async t => {
+  for (const body of ['', '{"data":null}', '{"data":{"code":"399006","klines":[]}}']) {
+    t.mock.method(globalThis, 'fetch', async url => url.includes('eastmoney.com')
+      ? new Response(body)
+      : tencentPage('sz399006', [['2010-06-02', 99, 100, 101, 98]]))
+    const result = await request('/api/quotes/sz399006?history=1')
+    assert.equal(result.status, 200)
+    assert.equal(result.body.source, '腾讯行情')
+    t.mock.restoreAll()
+  }
+})
+
+test('主源后复权失败时整段切换到腾讯，前后复权不混源', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.includes('eastmoney.com')) {
+      if (url.includes('fqt=2')) return new Response(null, { status: 503 })
+      return Response.json({ data: { code: '600519', name: '原来源', klines: ['2001-08-27,-1,-1,-1,-1'] } })
+    }
+    const post = url.endsWith('hfq')
+    return tencentPage('sh600519', [
+      ['2001-08-27', 1, post ? 10 : -2, 11, post ? 1 : -3],
+      ['2026-12-29', 5, post ? 50 : 6, 55, 4],
+    ], post ? 'hfqday' : 'qfqday')
+  })
+  const { body, status } = await request('/api/quotes/sh600519?history=1')
+  assert.equal(status, 200)
+  assert.equal(body.source, '腾讯行情')
+  assert.equal(body.bars[0].close, -2)
+  assert.equal(body.postBars[0].close, 10)
+  assert.equal(compare([body], 'all').series[0].points.at(-1).values[1], 400)
+})
+
+test('备用源分页中断或重复时不返回截断的历史行情', async t => {
+  for (const broken of [true, false]) {
+    t.mock.method(globalThis, 'fetch', async url => {
+      if (url.includes('eastmoney.com') || (broken && url.includes('2019-12-31'))) throw new Error('断开')
+      return tencentPage('sh000001', indexPage)
+    })
+    const result = await request('/api/quotes/sh000001?history=1')
+    assert.equal(result.status, 502)
+    assert.match(result.body.error, /东方财富.*腾讯/)
+    t.mock.restoreAll()
   }
 })
 
@@ -175,7 +245,7 @@ test('优先前复权，转换腾讯开收高低、升序排列，丢弃多余�
   assert.deepEqual(await request('/api/quotes/sz000001?foo=bar'), {
     status: 200,
     body: {
-      symbol: 'sz000001', name: '平安银行', adjusted: true,
+      symbol: 'sz000001', name: '平安银行', adjusted: true, source: '腾讯行情',
       bars: [bar('2026-01-05', 8, 7, 6, 9), bar('2026-01-06', 10, 9, 8, 12)],
     },
   })
@@ -194,7 +264,7 @@ test('两个指数均可返回普通日线，标明未复权', async t => {
     }))
     assert.deepEqual(await request(`/api/quotes/${symbol}`), {
       status: 200,
-      body: { symbol, name, adjusted: false, bars: [bar('2026-01-05', 8, 7, 6, 9)] },
+      body: { symbol, name, adjusted: false, source: '腾讯行情', bars: [bar('2026-01-05', 8, 7, 6, 9)] },
     })
     t.mock.restoreAll()
   }
@@ -210,7 +280,7 @@ test('北交所从东方财富获取前复权历史行情，避免仅返回当�
   assert.deepEqual(await request('/api/quotes/bj920001'), {
     status: 200,
     body: {
-      symbol: 'bj920001', name: '纬达光电', adjusted: true,
+      symbol: 'bj920001', name: '纬达光电', adjusted: true, source: '东方财富',
       bars: [bar('2026-12-28', 8.6, 8.7, 8.5, 8.8), bar('2026-12-29', 8.8, 8.6, 8.4, 8.9)],
     },
   })

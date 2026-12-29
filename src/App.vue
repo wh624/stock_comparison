@@ -35,6 +35,7 @@ const chartData = computed(() => {
       color: loaded.value[i].color,
       hidden: loaded.value[i].hidden,
       fixed: loaded.value[i].fixed,
+      source: loaded.value[i].quote.source,
       stats: summary(series.points),
     })),
   }
@@ -60,7 +61,7 @@ async function requestQuote(symbol, history) {
   let response
   try {
     response = await fetch(`/api/quotes/${symbol}${history ? '?history=1' : ''}`, {
-      cache: 'no-store', signal: AbortSignal.timeout(20000),
+      cache: 'no-store', signal: AbortSignal.timeout(history ? 45000 : 20000),
     })
   } catch {
     throw new Error('连接行情服务失败，请检查网络后重试')
@@ -219,7 +220,7 @@ function showAll() {
       <div class="table-scroll">
         <table>
           <thead><tr>
-            <th>名称 / 代码</th><th>最新价</th><th>区间涨跌幅</th><th>区间最高</th><th>区间最低</th><th>行情口径</th>
+            <th>名称 / 代码</th><th>最新价</th><th>区间涨跌幅</th><th>区间最高</th><th>区间最低</th><th>行情口径 / 来源</th>
           </tr></thead>
           <tbody>
             <tr v-for="item in chartData.series" :key="item.symbol">
@@ -233,7 +234,7 @@ function showAll() {
               <td :class="{ up: item.stats?.change > 0, down: item.stats?.change < 0 }">{{ percent(item.stats?.change) }}</td>
               <td>{{ item.stats?.high.toFixed(2) ?? '—' }}</td>
               <td>{{ item.stats?.low.toFixed(2) ?? '—' }}</td>
-              <td>{{ item.fixed ? '指数' : item.postAdjusted ? '后复权' : item.adjusted ? '前复权' : '不复权' }}</td>
+              <td>{{ item.fixed ? '指数' : item.postAdjusted ? '后复权' : item.adjusted ? '前复权' : '不复权' }} · {{ item.source }}</td>
             </tr>
           </tbody>
         </table>
