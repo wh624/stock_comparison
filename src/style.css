@@ -28,7 +28,7 @@ button {
   transition: color .15s, background-color .15s, box-shadow .15s;
 }
 button:disabled { cursor: not-allowed; opacity: .55; }
-button:enabled:hover, .remove:enabled:hover { color: var(--blue); background: var(--tint); }
+button:enabled:hover { color: var(--blue); background: var(--tint); }
 button:focus-visible { outline: 3px solid #92b5ff; outline-offset: 2px; }
 svg { flex-shrink: 0; }
 .wrap { width: min(1312px, 94%); margin: auto; }
@@ -111,7 +111,9 @@ h2 { font-size: 18px; line-height: 1.5; font-weight: 650; margin-right: auto; }
 .muted .swatch { background: white; border: 1.5px solid var(--series); }
 .muted { color: var(--muted); }
 .ticker { font: 12px "Segoe UI", sans-serif; color: var(--muted); letter-spacing: .25px; }
-.remove { color: var(--muted); width: 26px; margin-left: 2px; }
+.legend-item .remove { color: #52627b; width: 26px; height: 26px; margin-left: 3px; background: #f1f4f8; }
+.remove-stock { min-height: 30px; padding: 0 9px; color: var(--blue); font-size: 13px; }
+.remove:enabled:hover, .remove-stock:enabled:hover { color: #bd283e; background: #fff0f1; }
 .chart { position: relative; height: clamp(340px, 46vh, 590px); width: 100%; }
 .expanded .chart { flex: 1; min-height: 280px; }
 .empty { display: flex; gap: 12px; align-items: center; justify-content: center; color: var(--muted); }
@@ -120,6 +122,8 @@ h2 { font-size: 18px; line-height: 1.5; font-weight: 650; margin-right: auto; }
 .tip-row { padding: 5px 0; line-height: 19px; border-top: 1px solid var(--edge); }
 .tip-row strong { float: right; margin-left: 15px; }
 .tip-row div { font-size: 12px; color: #52627b; white-space: normal; }
+.chart-tip.compact .tip-row { padding: 1px 0; }
+.compact .tip-row div { display: inline; margin-left: 10px; }
 .caption, .table-heading { justify-content: space-between; color: var(--muted); font-size: 13px; }
 .caption { padding: 14px 24px 19px; }
 .caption span, .table-heading span { gap: 7px; }
@@ -130,14 +134,19 @@ h2 { font-size: 18px; line-height: 1.5; font-weight: 650; margin-right: auto; }
 .table-heading h2 { color: #19263d; }
 .table-scroll { overflow-x: auto; }
 table { width: 100%; white-space: nowrap; border-collapse: collapse; text-align: right; }
-th, td { padding: 15px 24px; font-weight: 500; }
+th, td { padding: 13px 16px; font-weight: 500; }
 th:first-child { text-align: left; }
 thead th { font-size: 13px; background: #f8f9fc; color: #596981; padding-block: 11px; }
+.daily time { font-size: 12px; color: var(--muted); }
+.tracking .daily { background: #f2f6ff; }
+.tracking th.daily, .tracking .daily time { color: var(--blue); }
+.action-cell { position: sticky; right: 0; text-align: center; width: 80px; padding: 6px 10px; }
+td.action-cell { background: white; color: var(--muted); }
 tbody tr + tr { border-top: 1px solid #edf0f6; }
 tbody tr:hover { background: #fafbfe; }
 tbody th, .up, .down { font-weight: 600; }
 tbody .ticker { margin-left: 6px; }
-tbody td:last-child { color: var(--muted); font-size: 13px; }
+tbody .source { color: var(--muted); font-size: 13px; }
 small { display: block; color: var(--muted); }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; }
 .up { color: #db354b; }
@@ -148,7 +157,9 @@ footer { color: var(--muted); text-align: center; font-size: 12px; padding: 20px
   .top-inner { gap: 16px; }
   .search { flex: 1; }
   .status { gap: 8px; }
-  th, td { padding-inline: 14px; }
+  th, td { padding-inline: 12px; }
+  .daily time { display: block; margin: 3px 0 0; }
+  .action-cell { box-shadow: -1px 0 var(--edge); }
   .ranges button { padding-inline: 9px; }
   .toolbar { gap: 8px; }
 }
@@ -172,6 +183,8 @@ footer { color: var(--muted); text-align: center; font-size: 12px; padding: 20px
   .legend { padding: 10px 12px 4px; gap: 2px 14px; }
   .legend .ticker { display: none; }
   .chart { height: clamp(290px, 42vh, 420px); }
+  .compact .tip-row div { display: none; }
+  .chart-tip.compact .tip-row { padding: 0; }
   .caption { padding: 10px 12px 14px; gap: 8px; flex-wrap: wrap; font-size: 12px; }
   .table-heading { padding: 14px 12px; font-size: 12px; }
   tbody .ticker { display: block; margin: 2px 0 0 19px; }

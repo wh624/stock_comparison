@@ -2,7 +2,7 @@ export const INDEXES = [
   { symbol: 'sh000001', name: '上证指数' },
   { symbol: 'sz399006', name: '创业板指' },
 ]
-export const MAX_STOCKS = 5
+export const MAX_STOCKS = 10
 
 const indexSymbols = new Set(INDEXES.map(index => index.symbol))
 const exchanges = [
@@ -44,17 +44,24 @@ export function compare(quotes, months) {
   const calendars = quotes.map(({ bars, postBars, lastNonPositive }) => {
     const postAdjusted = Boolean(postBars && lastNonPositive >= start)
     const byDate = new Map()
+    let priorClose = null
     for (const bar of postAdjusted ? postBars : bars) {
-      if (bar.date < start || !Number.isFinite(bar.close) || bar.close <= 0) continue
+      if (!Number.isFinite(bar.close) || bar.close <= 0) continue
+      if (bar.date < start) {
+        // 区间首日的涨跌幅仍需使用区间外的前收盘价。
+        priorClose = bar.close
+        continue
+      }
       allDates.add(bar.date)
       byDate.set(bar.date, bar)
     }
-    return { byDate, postAdjusted }
+    return { byDate, postAdjusted, priorClose }
   })
 
   const dates = [...allDates].sort()
   const series = quotes.map(({ symbol, name, adjusted, bars }, index) => {
-    const { byDate, postAdjusted } = calendars[index]
+    const { byDate, postAdjusted, priorClose } = calendars[index]
+    let previousClose = priorClose
     let base
     const points = dates.map(date => {
       const bar = byDate.get(date)
@@ -62,7 +69,9 @@ export function compare(quotes, months) {
       base ??= bar.close
       const { open, close, low, high } = bar
       const values = [open, close, low, high].map(price => (price / base - 1) * 100)
-      return { date, open, close, low, high, values }
+      const dailyChange = previousClose == null ? null : (close - previousClose) / previousClose * 100
+      previousClose = close
+      return { date, open, close, low, high, values, dailyChange }
     })
     const result = { symbol, name, adjusted, points }
     if (postAdjusted) {

@@ -9,7 +9,10 @@ import { INDEXES, MAX_STOCKS, compare, stockSymbol } from './market.js'
 import { fetchQuote } from './quoteSource.js'
 import { percent, summary } from './chart.js'
 
-const colors = ['#3268ec', '#ef8a20', '#9054db', '#00967c', '#d74073', '#119aba', '#916333']
+const colors = [
+  '#3268ec', '#ef8a20', '#9054db', '#00967c', '#d74073', '#119aba',
+  '#916333', '#6b8c16', '#c94327', '#384885', '#c18d06', '#b03fa7',
+]
 const ranges = [[3, '近3月'], [6, '近6月'], [12, '近1年'], [36, '近3年'], [60, '近5年'], ['all', '全部']]
 const months = ref(3)
 const longRange = computed(() => months.value === 'all' || months.value > 12)
@@ -42,6 +45,13 @@ const chartData = computed(() => {
 })
 const latest = computed(() => chartData.value.dates.at(-1))
 const visible = computed(() => chartData.value.series.some(item => !item.hidden && item.stats))
+const hoverIndex = ref(null)
+const dailyDate = computed(() => chartData.value.dates.at(hoverIndex.value ?? -1))
+// 移动鼠标只更新表格，不重建图表或重置用户选择的缩放范围。
+const performanceRows = computed(() => chartData.value.series.map(item => ({
+  ...item,
+  dailyChange: item.points.at(hoverIndex.value ?? -1)?.dailyChange,
+})))
 
 function hasData(item) {
   return item.quote && (!longRange.value || item.quote.history)
@@ -135,7 +145,7 @@ function showAll() {
         <div class="field">
           <Search :size="18" />
           <input ref="field" v-model="code" aria-label="股票代码" inputmode="numeric"
-            :disabled="full || adding" :placeholder="full ? '已达到 5 只上限' : '输入 6 位股票代码'"
+            :disabled="full || adding" :placeholder="full ? `已达到 ${MAX_STOCKS} 只上限` : '输入 6 位股票代码'"
             :aria-invalid="!!inputError" @input="inputError = ''" />
           <span class="count" title="已添加个股 / 个股上限">{{ stockCount }} / {{ MAX_STOCKS }}</span>
         </div>
@@ -187,8 +197,8 @@ function showAll() {
             {{ item.name }}
             <span class="ticker">{{ item.symbol.toUpperCase() }}</span>
           </button>
-          <button v-if="!item.fixed" class="remove" :aria-label="'移除' + item.name" @click="remove(item)">
-            <X :size="14" />
+          <button v-if="!item.fixed" class="remove" :title="'移除' + item.name" :aria-label="'移除' + item.name" @click="remove(item)">
+            <X :size="16" />
           </button>
         </div>
       </div>
@@ -196,7 +206,7 @@ function showAll() {
         {{ item.name }}：{{ item.error }}{{ hasData(item) ? '（保留上次行情）' : '' }}
         <button @click="refresh(item)">重试</button>
       </div>
-      <ComparisonChart v-if="visible" :data="chartData" :mode="mode" />
+      <ComparisonChart v-if="visible" :data="chartData" :mode="mode" @hover-index="hoverIndex = $event" />
       <div v-else class="chart empty">
         <template v-if="refreshing"><LoaderCircle class="spin" />正在加载行情…</template>
         <template v-else-if="chartData.series.some(item => item.stats)">
@@ -218,23 +228,37 @@ function showAll() {
         <span v-if="latest"><CalendarDays :size="15" />{{ chartData.dates[0] }} 至 {{ latest }}</span>
       </div>
       <div class="table-scroll">
-        <table>
+        <table :class="{ tracking: hoverIndex !== null }">
           <thead><tr>
-            <th>名称 / 代码</th><th>最新价</th><th>区间涨跌幅</th><th>区间最高</th><th>区间最低</th><th>行情口径 / 来源</th>
+            <th>名称 / 代码</th>
+            <th class="daily" title="相对上一有效交易日收盘价的涨跌幅">
+              当日涨跌幅 <time :datetime="dailyDate">{{ dailyDate }}</time>
+            </th>
+            <th>最新价</th><th>区间涨跌幅</th><th>区间最高</th><th>区间最低</th><th>行情口径 / 来源</th>
+            <th v-if="stockCount" class="action-cell">操作</th>
           </tr></thead>
           <tbody>
-            <tr v-for="item in chartData.series" :key="item.symbol">
+            <tr v-for="item in performanceRows" :key="item.symbol">
               <th scope="row">
                 <span class="dot" :style="{ background: item.color }"></span>
                 {{ item.name }} <span class="ticker">{{ item.symbol.toUpperCase() }}</span>
               </th>
+              <td class="daily" :class="{ up: item.dailyChange > 0, down: item.dailyChange < 0 }">
+                {{ percent(item.dailyChange) }}
+              </td>
               <td>{{ (item.latestPrice ?? item.stats?.close)?.toFixed(2) ?? '—' }}
                 <small v-if="item.stats && item.stats.date !== latest">{{ item.stats.date }}</small>
               </td>
               <td :class="{ up: item.stats?.change > 0, down: item.stats?.change < 0 }">{{ percent(item.stats?.change) }}</td>
               <td>{{ item.stats?.high.toFixed(2) ?? '—' }}</td>
               <td>{{ item.stats?.low.toFixed(2) ?? '—' }}</td>
-              <td>{{ item.fixed ? '指数' : item.postAdjusted ? '后复权' : item.adjusted ? '前复权' : '不复权' }} · {{ item.source }}</td>
+              <td class="source">{{ item.fixed ? '指数' : item.postAdjusted ? '后复权' : item.adjusted ? '前复权' : '不复权' }} · {{ item.source }}</td>
+              <td v-if="stockCount" class="action-cell">
+                <button v-if="!item.fixed" class="remove-stock" :aria-label="'从对比中移除' + item.name" @click="remove(item)">
+                  移除
+                </button>
+                <span v-else>—</span>
+              </td>
             </tr>
           </tbody>
         </table>

@@ -34,12 +34,15 @@ test('拒绝非六位字符串、指数、基金、B 股及未知代码段', () 
   }
 })
 
-test('重复和第六只个股被拒绝，移除后可补加，指数不占名额', () => {
-  assert.equal(MAX_STOCKS, 5)
+test('重复和第十一只个股被拒绝，移除后可补加，指数不占名额', () => {
+  assert.equal(MAX_STOCKS, 10)
   const selected = [...INDEXES.map(i => i.symbol), 'sh600519', 'sz000001', 'bj920002', 'sz300750']
   assert.throws(() => stockSymbol('000001', selected), /重复|已添加|已存在/)
-  selected.push(stockSymbol('601318', selected))
-  assert.throws(() => stockSymbol('002594', selected), /5/)
+  for (const code of ['601318', '600000', '000333', '600036', '000858', '600900']) {
+    selected.push(stockSymbol(code, selected))
+  }
+  assert.equal(selected.length, 12)
+  assert.throws(() => stockSymbol('002594', selected), /10/)
   selected.pop()
   assert.equal(stockSymbol('002594', selected), 'sz002594')
 })
@@ -60,14 +63,27 @@ test('按交易日并集对齐，缺失日留空，按区间内各自首个收�
   assert.deepEqual(compare(quotes, 1), {
     dates: ['2026-01-05', '2026-01-06', '2026-01-07'],
     series: [
-      { ...stock, points: [null, { ...ipo, values: [0, 0, -25, 25] }, null] },
+      { ...stock, points: [null, { ...ipo, dailyChange: null, values: [0, 0, -25, 25] }, null] },
       { ...index, points: [
-        { ...first, values: [-12.5, 0, -25, 12.5] },
+        { ...first, dailyChange: 100, values: [-12.5, 0, -25, 12.5] },
         null,
-        { ...last, values: [12.5, 25, 0, 50] },
+        { ...last, dailyChange: 25, values: [12.5, 25, 0, 50] },
       ] },
     ],
   })
+})
+
+test('首日可用区间外前收，停牌后用上一有效收盘，单日涨幅独立于区间涨幅', () => {
+  const quotes = [
+    { ...INDEXES[0], bars: [
+      bar('2026-08-31', 100), bar('2026-09-01', 80), bar('2026-09-04', 90), bar('2026-12-01', 90),
+    ] },
+    { ...INDEXES[1], bars: [bar('2026-09-02', 50)] },
+  ]
+  const [first, second] = compare(quotes, 3).series
+  assert.deepEqual(first.points.map(point => point?.dailyChange ?? null), [-20, null, 12.5, 0])
+  assert.equal(first.points[0].values[1], 0)
+  assert.equal(second.points[1].dailyChange, null)
 })
 
 test('自然月以全局最新日倒推，包含边界，跨年及闰月按月末截断', () => {

@@ -22,7 +22,7 @@ function tooltipContent(date, series, index) {
     const point = points[index]
     return `<div class="tip-row">
       <span style="color:${color}">●</span> <b>${label}</b>${postAdjusted ? '（后复权）' : ''}
-      <strong>${point ? percent(point.values[1]) : '无行情'}</strong>
+      <strong>${point ? `区间 ${percent(point.values[1])}` : '无行情'}</strong>
       ${point ? `<div>开 ${point.open.toFixed(2)}　收 ${point.close.toFixed(2)}　
         低 ${point.low.toFixed(2)}　高 ${point.high.toFixed(2)}</div>` : ''}
     </div>`
@@ -46,7 +46,7 @@ export function chartOptions({ dates, series }, mode, narrow = false) {
     tooltip: {
       trigger: 'axis',
       confine: true,
-      className: 'chart-tip',
+      className: visible.length > 5 ? 'chart-tip compact' : 'chart-tip',
       borderWidth: 0,
       transitionDuration: 0,
       axisPointer: { type: 'line', lineStyle: { color: '#94a3b8', type: 'dashed' } },

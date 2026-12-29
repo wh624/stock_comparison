@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 const instruments = {
   sh000001: '上证指数', sz399006: '创业板指', sz000001: '平安银行', sh600519: '贵州茅台',
   sz300750: '宁德时代', sh600000: '浦发银行', sz002594: '比亚迪', sh601318: '中国平安',
+  sz000333: '美的集团', sh600036: '招商银行', sz000858: '五粮液', sh600900: '长江电力', sh601398: '工商银行',
 }
 
 test.beforeEach(async ({ page }) => {
@@ -41,15 +42,46 @@ test('两个指数不占名额，加载失败与重复添加不影响已选股�
   await expect(page.locator('tbody')).toContainText('平安银行')
   await add('000001')
   await expect(page.getByRole('alert')).toBeVisible()
-  for (const [index, code] of ['600519', '300750', '600000', '002594'].entries()) {
+  const codes = ['600519', '300750', '600000', '002594', '000333', '600036', '000858', '600900', '601398']
+  for (const [index, code] of codes.entries()) {
     await add(code)
     await expect(page.locator('tbody tr')).toHaveCount(4 + index)
   }
   await expect(field).toBeDisabled()
-  await page.getByRole('button', { name: '移除平安银行' }).click()
+  await expect(page.locator('.count')).toHaveText('10 / 10')
+  const colors = await page.locator('.swatch').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).backgroundColor))
+  expect(new Set(colors).size).toBe(12)
+  await expect(page.locator('tbody button')).toHaveCount(10)
+  await page.locator('tbody tr').filter({ hasText: '平安银行' }).getByRole('button', { name: /移除/ }).click()
+  await expect(page.locator('.legend')).not.toContainText('平安银行')
   await add('601318')
-  await expect(page.locator('tbody tr')).toHaveCount(7)
+  await expect(page.locator('tbody tr')).toHaveCount(12)
   await expect(page.locator('tbody')).toContainText('中国平安')
+  await page.locator('.legend').getByRole('button', { name: '移除中国平安' }).click()
+  await expect(page.locator('tbody')).not.toContainText('中国平安')
+  await expect(field).toBeEnabled()
+})
+
+test('日 K 和折线悬停同步区间表现的日期与单日涨跌幅，移开后还原', async ({ page }) => {
+  await page.getByRole('textbox', { name: '股票代码' }).fill('000001')
+  await page.getByRole('button', { name: '添加对比' }).click()
+  const row = page.locator('tbody tr').filter({ hasText: '平安银行' })
+  const header = page.locator('thead').getByText(/当日涨跌幅/).first()
+  await expect(row).toContainText('+8.33%')
+  for (const mode of ['日 K 线', '折线']) {
+    await page.getByRole('button', { name: mode }).click()
+    await page.locator('.chart').hover()
+    await expect(header).toContainText('2026-12-02')
+    await expect(row).toContainText('+9.09%')
+    await expect(row).toContainText('+18.18%')
+    await expect(page.locator('tbody tr').filter({ hasText: '+9.09%' })).toHaveCount(3)
+    await page.locator('.chart').hover({ position: { x: 110, y: 90 } })
+    await expect(header).toContainText('2026-12-01')
+    await expect(row).toContainText('—')
+    await page.mouse.move(0, 0)
+    await expect(header).toContainText('2026-12-03')
+    await expect(row).toContainText('+8.33%')
+  }
 })
 
 test('长周期加载完整历史，按月份截取并复用同一份数据', async ({ page }) => {
