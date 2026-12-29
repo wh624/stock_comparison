@@ -7,17 +7,17 @@ function historyUrl(symbol, history, adjustment) {
     `&fqt=${adjustment}&beg=0&end=20500101&lmt=${history ? 20000 : 270}`
 }
 
-function parseBars(rows, keepNonPositive = false) {
+export function parseBars(rows, keepNonPositive = false) {
   if (!Array.isArray(rows)) return []
   const bars = []
   for (const row of rows) {
     if (!Array.isArray(row)) continue
     const [date] = row
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
     const time = Date.parse(date)
     if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== date) continue
 
-    // 两个数据源均返回开、收、高、低，后续成交量等字段不透传。
+    // 各数据源在调用前统一为日期、开、收、高、低。
     const prices = row.slice(1, 5)
     if (prices.length !== 4 || prices.some(value => value == null || value === '')) continue
     const [open, close, high, low] = prices.map(Number)
@@ -41,7 +41,7 @@ export class QuoteError extends Error {
   }
 }
 
-async function requestData(url) {
+export async function requestJson(url) {
   try {
     const response = await fetch(url, {
       signal: AbortSignal.timeout(8000),
@@ -50,7 +50,7 @@ async function requestData(url) {
       referrerPolicy: 'no-referrer',
     })
     if (!response.ok) throw new QuoteError(502, '行情服务暂不可用，请稍后重试')
-    return (await response.json())?.data
+    return await response.json()
   } catch (error) {
     if (error instanceof QuoteError) throw error
     if (error.name === 'TimeoutError' || error.name === 'AbortError') {
@@ -58,6 +58,10 @@ async function requestData(url) {
     }
     throw new QuoteError(502, '获取行情失败，请稍后重试')
   }
+}
+
+async function requestData(url) {
+  return (await requestJson(url))?.data
 }
 
 async function eastmoneySeries(symbol, history, post) {
@@ -116,7 +120,7 @@ async function loadFrom(provider, symbol, history) {
   return quote
 }
 
-export async function fetchQuote(symbol, history = false) {
+export async function fetchPrimary(symbol, history = false) {
   // 北交所在腾讯可能仅有当日数据，不能作为历史数据源。
   if (symbol.startsWith('bj')) return loadFrom(eastmoneySeries, symbol, history)
   if (!history) return loadFrom(tencentSeries, symbol, false)

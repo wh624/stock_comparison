@@ -83,7 +83,19 @@ input::placeholder { color: #79869a; }
   border: 1px solid #ffd6d4;
   box-shadow: 0 3px 12px #22385610;
 }
-.notice { margin: 6px 24px; }
+.notice, .backup-note { margin: 6px 24px; }
+.backup-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  color: #775013;
+  background: #fff7e5;
+  border-radius: 8px;
+  line-height: 1.6;
+  font-size: 13px;
+}
+.backup-note button { margin-left: auto; padding: 3px 6px; color: var(--blue); }
 .status { margin-left: auto; color: var(--muted); gap: 14px; font-size: 13px; }
 time { margin-left: 4px; color: #374961; }
 .tool { color: #52627b; width: 34px; height: 34px; border: 1px solid var(--edge); }
@@ -191,5 +203,5 @@ footer { color: var(--muted); text-align: center; font-size: 12px; padding: 20px
   th, td { padding: 12px 10px; }
   th:first-child { position: sticky; left: 0; }
   tbody th { background: white; }
-  .notice { margin: 4px 12px; }
+  .notice, .backup-note { margin: 4px 12px; }
 }

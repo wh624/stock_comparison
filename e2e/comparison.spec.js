@@ -9,6 +9,12 @@ const instruments = {
 test.beforeEach(async ({ page }) => {
   // Pages 只有静态文件，测试时也禁止依赖本机 Node 行情代理。
   await page.route('**/api/quotes/*', route => route.abort())
+  // 这些用例只测试腾讯和东方财富；禁止隔离帧访问真实的备用服务。
+  await page.route('**/stock_comparison/', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, headers: { ...response.headers(), 'Content-Security-Policy': "script-src 'self' 'unsafe-inline'" } })
+  })
+  await page.route('https://api.ashareapi.com/**', route => route.abort())
   await page.route('https://web.ifzq.gtimg.cn/**', async route => {
     const symbol = new URL(route.request().url()).searchParams.get('param').split(',')[0]
     const name = instruments[symbol]

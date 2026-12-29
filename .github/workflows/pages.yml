@@ -3,6 +3,9 @@ name: Deploy stock comparison to GitHub Pages
 on:
   push:
   workflow_dispatch:
+  schedule:
+    # 北京时间工作日 11:45、15:45、20:45（UTC+8）。
+    - cron: '45 3,7,12 * * 1-5'
 
 permissions:
   contents: read
@@ -25,6 +28,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Restore last successful index snapshots
+        uses: actions/cache@v5
+        with:
+          path: public/quotes
+          key: index-quotes-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            index-quotes-v1-
+      - run: npm run snapshots
       - run: npm run build:pages
       - uses: actions/upload-pages-artifact@v3
         with:

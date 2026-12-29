@@ -6,7 +6,8 @@ import {
 } from 'lucide-vue-next'
 import ComparisonChart from './ComparisonChart.vue'
 import { INDEXES, MAX_STOCKS, compare, stockSymbol } from './market.js'
-import { fetchQuote } from './quoteSource.js'
+import { fetchQuote } from './quotes.js'
+import { chooseQuote, covers, resolveQuote } from './quoteCache.js'
 import { percent, summary } from './chart.js'
 
 const colors = [
@@ -15,7 +16,6 @@ const colors = [
 ]
 const ranges = [[3, '近3月'], [6, '近6月'], [12, '近1年'], [36, '近3年'], [60, '近5年'], ['all', '全部']]
 const months = ref(3)
-const longRange = computed(() => months.value === 'all' || months.value > 12)
 const mode = ref('candlestick')
 const expanded = ref(false)
 const code = ref('')
@@ -39,11 +39,15 @@ const chartData = computed(() => {
       hidden: loaded.value[i].hidden,
       fixed: loaded.value[i].fixed,
       source: loaded.value[i].quote.source,
+      origin: loaded.value[i].quote.origin,
+      partial: loaded.value[i].quote.partial,
       stats: summary(series.points),
     })),
   }
 })
 const latest = computed(() => chartData.value.dates.at(-1))
+const backupCount = computed(() => loaded.value.filter(item => item.quote.origin).length)
+const limited = computed(() => loaded.value.filter(item => item.quote.partial))
 const visible = computed(() => chartData.value.series.some(item => !item.hidden && item.stats))
 const hoverIndex = ref(null)
 const dailyDate = computed(() => chartData.value.dates.at(hoverIndex.value ?? -1))
@@ -54,15 +58,26 @@ const performanceRows = computed(() => chartData.value.series.map(item => ({
 })))
 
 function hasData(item) {
-  return item.quote && (!longRange.value || item.quote.history)
+  return covers(item.quote, months.value)
 }
 
 function selectRange(value) {
   months.value = value
-  // 首次切到多年走势时才加载全量日线，其后切换区间复用同一份历史。
   for (const item of items.value) {
-    if (!hasData(item)) refresh(item)
-    else if (item.quote.history === false) item.error = ''
+    // 近期快照可能比完整历史新一个交易日，切换区间时按覆盖范围分别保留。
+    if (item.quote) {
+      const key = item.quote.history ? 'full' : item.quote.maxMonths ? 'limited' : 'recent'
+      item.quotes ??= {}
+      item.quotes[key] = item.quote
+    }
+    const match = chooseQuote(item.symbol, value, Object.values(item.quotes ?? {}))
+    if (!match) {
+      refresh(item)
+      continue
+    }
+    item.quote = match
+    item.name = match.name
+    item.error = ''
   }
 }
 
@@ -71,7 +86,7 @@ async function requestQuote(symbol, history) {
   let response
   try {
     response = await fetch(`/api/quotes/${symbol}${history ? '?history=1' : ''}`, {
-      cache: 'no-store', signal: AbortSignal.timeout(history ? 45000 : 20000),
+      cache: 'no-store', signal: AbortSignal.timeout(history ? 55000 : 30000),
     })
   } catch {
     throw new Error('连接行情服务失败，请检查网络后重试')
@@ -81,11 +96,10 @@ async function requestQuote(symbol, history) {
   return data
 }
 
-async function loadQuote(symbol) {
-  const history = longRange.value
-  const quote = await requestQuote(symbol, history)
+async function loadQuote(symbol, previous) {
+  const quote = await resolveQuote(symbol, months.value, requestQuote, previous)
   // 行情只整批替换，避免为数万条历史记录创建 Vue 深层响应式代理。
-  return markRaw({ ...quote, history })
+  return markRaw(quote)
 }
 
 async function refresh(item) {
@@ -93,7 +107,7 @@ async function refresh(item) {
   item.loading = true
   item.error = ''
   try {
-    item.quote = await loadQuote(item.symbol)
+    item.quote = await loadQuote(item.symbol, item.quote)
     item.name = item.quote.name
   } catch (error) {
     item.error = error.message
@@ -195,7 +209,7 @@ function showAll() {
             :disabled="!hasData(item)" :title="item.hidden ? '点击显示' : '点击隐藏'" @click="item.hidden = !item.hidden">
             <span class="swatch"><Check v-if="!item.hidden" :size="12" :stroke-width="3.5" /></span>
             {{ item.name }}
-            <span class="ticker">{{ item.symbol.toUpperCase() }}</span>
+            <span v-if="item.name !== item.symbol.toUpperCase()" class="ticker">{{ item.symbol.toUpperCase() }}</span>
           </button>
           <button v-if="!item.fixed" class="remove" :title="'移除' + item.name" :aria-label="'移除' + item.name" @click="remove(item)">
             <X :size="16" />
@@ -205,6 +219,16 @@ function showAll() {
       <div v-for="item in failures" :key="item.symbol" role="alert" class="notice">
         {{ item.name }}：{{ item.error }}{{ hasData(item) ? '（保留上次行情）' : '' }}
         <button @click="refresh(item)">重试</button>
+      </div>
+      <div v-if="backupCount || limited.length" class="backup-note" role="status">
+        <Info :size="15" />
+        <span>
+          <template v-if="backupCount">{{ backupCount }} 项使用已保存行情，数据日期见下表。</template>
+          <template v-for="item in limited" :key="item.symbol">
+            {{ item.name }} 仅有最近 {{ item.quote.bars.length }} 条日线，涨跌幅按可用区间计算。
+          </template>
+        </span>
+        <button :disabled="refreshing" @click="refreshAll">刷新</button>
       </div>
       <ComparisonChart v-if="visible" :data="chartData" :mode="mode" @hover-index="hoverIndex = $event" />
       <div v-else class="chart empty">
@@ -241,18 +265,21 @@ function showAll() {
             <tr v-for="item in performanceRows" :key="item.symbol">
               <th scope="row">
                 <span class="dot" :style="{ background: item.color }"></span>
-                {{ item.name }} <span class="ticker">{{ item.symbol.toUpperCase() }}</span>
+                {{ item.name }} <span v-if="item.name !== item.symbol.toUpperCase()" class="ticker">{{ item.symbol.toUpperCase() }}</span>
               </th>
               <td class="daily" :class="{ up: item.dailyChange > 0, down: item.dailyChange < 0 }">
                 {{ percent(item.dailyChange) }}
               </td>
               <td>{{ (item.latestPrice ?? item.stats?.close)?.toFixed(2) ?? '—' }}
-                <small v-if="item.stats && item.stats.date !== latest">{{ item.stats.date }}</small>
+                <small v-if="item.stats && (item.origin || item.partial || item.stats.date !== latest)">{{ item.stats.date }}</small>
               </td>
               <td :class="{ up: item.stats?.change > 0, down: item.stats?.change < 0 }">{{ percent(item.stats?.change) }}</td>
               <td>{{ item.stats?.high.toFixed(2) ?? '—' }}</td>
               <td>{{ item.stats?.low.toFixed(2) ?? '—' }}</td>
-              <td class="source">{{ item.fixed ? '指数' : item.postAdjusted ? '后复权' : item.adjusted ? '前复权' : '不复权' }} · {{ item.source }}</td>
+              <td class="source">
+                {{ item.fixed ? '指数' : item.postAdjusted ? '后复权' : item.adjusted ? '前复权' : '不复权' }} · {{ item.source }}
+                <small v-if="item.origin || item.partial">{{ item.origin }}{{ item.partial ? ' 近期数据' : '' }}</small>
+              </td>
               <td v-if="stockCount" class="action-cell">
                 <button v-if="!item.fixed" class="remove-stock" :aria-label="'从对比中移除' + item.name" @click="remove(item)">
                   移除
@@ -264,6 +291,6 @@ function showAll() {
         </table>
       </div>
     </section>
-    <footer>数据来源：腾讯行情、东方财富 · 行情可能延迟，盘中日 K 线尚未收盘</footer>
+    <footer>数据来源见区间表现 · 行情可能延迟，盘中日 K 线尚未收盘</footer>
   </main>
 </template>

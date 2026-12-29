@@ -1,5 +1,6 @@
 import { INDEXES, stockSymbol } from '../src/market.js'
-import { fetchQuote, QuoteError } from '../src/quoteSource.js'
+import { QuoteError } from '../src/quoteSource.js'
+import { fetchQuote } from '../src/quotes.js'
 
 function isSupported(symbol) {
   if (INDEXES.some(index => index.symbol === symbol)) return true
